@@ -30,6 +30,7 @@ for (const relative of [
   'bridge/chat-db.mjs',
   'bridge/session-store.mjs',
   'bridge/sqlite-recovery.mjs',
+  'bridge/peer-envelope.mjs',
   'claude/delivery.mjs',
   'claude/hook.mjs',
   'claude/configure.mjs',

@@ -58,11 +58,29 @@ creates a different connection binding. These limits are material.
 An `asyncRewake` command hook exits 2 only after reserving an actual visible
 message. Its output contains a fixed numeric-ID notice; room names, sender names
 and peer bodies are absent. The model uses the actual bounded `receive` tool for
-peer content. The tool adds a separate small JSON proof block with the exact
-reader, message, selected route and one-use token. The PostToolUse hook matches
-the real namespaced tool and input against that block before acknowledging the
-receipt. A missing, rewritten, ambiguous or unknown host output shape leaves the
-receipt unresolved; it does not trigger a retry or channel fallback.
+peer content. Claude's structured tool result puts `intercom_message` first:
+the sender's body, sender seat, room, route, timestamp and supported artifact
+metadata. `intercom_receive` is a distinct transport proof with the exact reader,
+message, selected route and one-use token. Non-hook Claude retains its traditional
+text content and also gets the attributed structured message. Codex output is
+unchanged.
+
+The bridge records an accepted receipt when the intended recipient successfully
+fetches the exact next eligible message. It records the receipt and cursor in one
+transaction, including when the fetch precedes the notification reservation.
+Acceptance records the completed tool fetch. The model's subsequent actions
+remain outside that receipt.
+
+Claude Code 2.1.328 returns structured MCP output as a JSON string in
+PostToolUse. The hook validates the tool input, attributed message and one-use
+proof before rearming. It also supports acknowledging an older reserved receipt
+when a complete legacy result supplies the exact proof and body.
+Message text remains inert data; it is never emitted in a
+privileged hook notice or interpreted as authorization. Recorded room renames do
+not invalidate truthful message attribution. Duplicate JSON keys, multiple proof
+blocks, altered bodies, missing payloads, errors or oversized/unknown shapes fail
+closed. In particular, an old metadata-only result that omitted the message body
+cannot acknowledge delivery. No old receipt is forced or replayed.
 
 Both native-channel emission and hook delivery cannot run for one attachment.
 Changing configuration never silently switches an existing hook attachment back
@@ -82,9 +100,11 @@ later; this release does not implement or claim that route.
 Isolated tests exercise the real Intercom stdio MCP server and the shipped hook
 commands with disposable databases. They check channel defaults, route fencing,
 exact tool proof, fixed notices, visibility, duplicate waiters, quiet expiry and
-cutover preservation. Feeding captured MCP tool output into a hook fixture is
-not proof of Claude Desktop's own PostToolUse serialization, hook admission,
-idle wake, or model reading. Unknown serialization fails closed.
+cutover preservation. An isolated native Claude Code 2.1.328 probe with a mocked
+provider confirmed that structured results become serialized strings and that
+message and proof must both be present in the structured projection. That
+serialization evidence is separate from Desktop hook admission, idle wake and
+model reading. Unknown serialization fails closed.
 
 Live acceptance still requires a disposable authorized local Desktop chat with
 the actual plugin admitted, a fresh directed message that wakes it while idle,

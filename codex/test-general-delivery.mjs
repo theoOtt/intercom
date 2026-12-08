@@ -132,6 +132,7 @@ try {
     assert(!output.includes(body)); assert(!output.includes(f.rooms[1]));
     assert.equal(f.receipt(id).state, 'submitting');
     f.run('./busy-receive.mjs', f.event(0, {hook_event_name: 'PostToolUse', tool_name: 'mcp__intercom__receive',
+      tool_input: {message_id: id},
       tool_response: {structuredContent: {intercom_receive: {reader_identity: f.identities[0], message_id: id}}}}));
     assert.equal(f.receipt(id).state, 'accepted');
     assert.equal(getDeliveryCursor(f.db, f.rooms[1], f.identities[0], 'codex-app-server'), id);

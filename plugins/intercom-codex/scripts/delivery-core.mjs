@@ -92,7 +92,7 @@ export function incomingVisible(row, identity, seat) {
   return row.to_identity === identity;
 }
 
-export function oldestVisible(db, identity) {
+export function oldestVisible(db, identity, {pendingOnly = false} = {}) {
   const row = db.prepare(`SELECT m.*, sub.seat AS receiver_seat FROM messages m
     JOIN delivery_cursors c ON c.chat=m.chat AND c.identity=?
       AND c.consumer='codex-app-server'
@@ -101,7 +101,9 @@ export function oldestVisible(db, identity) {
       AND ((m.sender_identity IS NOT NULL AND m.sender_identity IS NOT ?)
         OR (m.sender_identity IS NULL AND m.seat<>sub.seat))
       AND ((m.to_identity IS NULL AND m.to_seat IS NULL) OR m.to_identity=?)
-    ORDER BY m.id LIMIT 1`).get(identity, identity, identity);
+      AND (?=0 OR NOT EXISTS (SELECT 1 FROM delivery_receipts r
+        WHERE r.identity=c.identity AND r.message_id=m.id AND r.state='accepted'))
+    ORDER BY m.id LIMIT 1`).get(identity, identity, identity, pendingOnly ? 1 : 0);
   return row && incomingVisible(row, identity, row.receiver_seat) ? row : null;
 }
 
@@ -115,6 +117,46 @@ export function receivedRow(db, identity, id) {
       !liveMember(db, identity, row.chat))
     throw Error('Message is not visible to this member');
   return row;
+}
+
+// Caller holds the bridge's receive transaction and has built the exact result.
+// This confirms a completed bounded fetch, never model reading. Reservation-turn
+// ownership is preserved: a later real turn may fetch a previously reserved item.
+export function acknowledgeCodexReceive(db, identity, id, {config = null, connection = null} = {}) {
+  if (!identity.startsWith('codex:') || !UUID.test(identity.slice(6))) return false;
+  const row = receivedRow(db, identity, id);
+  const attempt = db.prepare('SELECT * FROM delivery_attempts WHERE identity=? AND message_id=?').get(identity, id);
+  const receipt = db.prepare('SELECT * FROM delivery_receipts WHERE identity=? AND message_id=?').get(identity, id);
+  if (oldestVisible(db, identity, {pendingOnly: true})?.id !== id) return false;
+  if (!attempt && !receipt) {
+    // A real fetch may beat the notification watcher. Only an explicitly
+    // enrolled, post-cutover head can complete this pristine path; no existing
+    // transport attempt, receipt or uncertain outcome is adopted or replaced.
+    if (config?.enabled !== true || config.busyHooks !== true || config.threadId !== identity.slice(6) ||
+        !Number.isSafeInteger(config.afterMessageId) || id <= config.afterMessageId || !UUID.test(connection || '') ||
+        !db.prepare(`SELECT 1 FROM connection_leases WHERE identity=? AND role='bridge'
+          AND connection_id=? AND expires_at>?`).get(identity, connection, Date.now())) return false;
+    if (db.prepare("SELECT 1 FROM delivery_receipts WHERE identity=? AND state<>'accepted' LIMIT 1").get(identity) ||
+        db.prepare(`SELECT 1 FROM delivery_attempts a WHERE a.identity=? AND NOT EXISTS
+          (SELECT 1 FROM delivery_receipts r WHERE r.identity=a.identity AND r.message_id=a.message_id) LIMIT 1`).get(identity)) return false;
+    db.prepare('INSERT INTO delivery_attempts VALUES(?,?,?,?,?,?,?,?)')
+      .run(identity, id, randomUUID(), 'fetch', 'done', identity, 'bridge', connection);
+    db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)')
+      .run(identity, id, row.chat, 'accepted', null,
+        'Exact bounded MCP receive fetch completed before notification reservation; model reading not independently confirmed', Date.now());
+  } else {
+    if (attempt?.mode !== 'hook' || attempt.phase !== 'hook_context_reserved' ||
+        attempt.owner_identity !== identity || attempt.owner_role !== 'hook' || !UUID.test(attempt.owner_connection || '') ||
+        receipt?.state !== 'submitting' || receipt.chat !== row.chat) return false;
+    db.prepare(`UPDATE delivery_receipts SET state='accepted',
+      detail='Exact bounded MCP receive fetch completed; model reading not independently confirmed',
+      updated_at=? WHERE identity=? AND message_id=?`).run(Date.now(), identity, id);
+    db.prepare("UPDATE delivery_attempts SET phase='done' WHERE identity=? AND message_id=?")
+      .run(identity, id);
+  }
+  db.prepare(`UPDATE delivery_cursors SET last_read_id=? WHERE identity=? AND chat=?
+    AND consumer='codex-app-server' AND last_read_id<?`).run(id, identity, row.chat, id);
+  return true;
 }
 
 export function deliveryNotice(id) {

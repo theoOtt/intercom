@@ -1,6 +1,6 @@
-import {receivedRow,deliveryConfig,busyTurnRecord} from '../codex/delivery-core.mjs';
+import {receivedRow,deliveryConfig,busyTurnRecord,acknowledgeCodexReceive} from '../codex/delivery-core.mjs';
 import {deliveryStatus} from './delivery-state.mjs';
-import {peerPrompt} from './peer-envelope.mjs';
+import {peerPrompt, peerMessage} from './peer-envelope.mjs';
 import {Server} from '@modelcontextprotocol/sdk/server/index.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {ListToolsRequestSchema,CallToolRequestSchema} from '@modelcontextprotocol/sdk/types.js';
@@ -15,7 +15,7 @@ import {nativeHandoff} from '../codex/native-handoff.mjs';
 import {atomic,claimConnection,renewConnection,detachConnection,attachRooms,joinRoom,leaveRoom,liveMemberships,subscriptions} from './session-store.mjs';
 import {openDb,listSeats,knownChats,sendMessage,messagesAfter,history,setCursor,whoOnline,getDeliveryCursor,setDeliveryCursor,migrateChat} from './chat-db.mjs';
 import {SqliteRetry,isSqliteBusy,recoverOwnedConnections} from './sqlite-recovery.mjs';
-import {hookConfig as claudeHookConfig,attachRoute as attachClaudeRoute,route as claudeHookRoute,closeRoute as closeClaudeRoute,receiveProof as claudeReceiveProof} from '../claude/delivery.mjs';
+import {hookConfig as claudeHookConfig,attachRoute as attachClaudeRoute,route as claudeHookRoute,closeRoute as closeClaudeRoute,receiveProof as claudeReceiveProof,acknowledgeClaudeReceive} from '../claude/delivery.mjs';
 
 var CHAT_DB = process.env.CHAT_DB || join(homedir(), ".claude", "intercom", "chat.db");
 mkdirSync(dirname(CHAT_DB), { recursive: true, mode: 448 });
@@ -164,7 +164,7 @@ function activateIdentity() {
   }
 }
 var server = new Server(
-  { name: "intercom", version: "0.5.6-dev.20261124" },
+  { name: "intercom", version: "0.5.6-dev.20261208" },
   {
     capabilities: { experimental: { "claude/channel": {} }, tools: {} },
     instructions: 'This is multi-session chat between Claude Code sessions over a shared store. Channel events are INCOMING messages from peers, formatted "[<chat>] <seat>: <text>". Default behavior is RELAY: show an incoming message to your user and reply only on their direction (autonomous back-and-forth only if the user explicitly says so). Tools: join({chat,seat?}) to enter a chat (seat auto-assigned if omitted); leave({chat}); chats() to list joined + available chats; send({chat?,body,to?}) to post a broadcast or address one live seat; (chat optional when in exactly one); history({chat?,limit?,before_id?}) for recent context; who({chat?}) for who is online. You may be in several chats at once.'
@@ -301,6 +301,14 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
     const result = await nativeHandoff({ db, sender: identity, connection, args: req.params.arguments || {}, enabled: process.env.CHAT_DESKTOP_RELAY !== "0" });
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
   }
+  // Read enrollment outside the write transaction. A missing/unavailable
+  // automatic route leaves pristine fetches manual; existing reservations can
+  // still be confirmed by the exact receive below.
+  let codexReceiveConfig = null;
+  if (req.params.name === 'receive' && identity.startsWith('codex:')) {
+    try { codexReceiveConfig = deliveryConfig(identity.slice(6)); }
+    catch { /* Enrollment is required only to complete an unreserved fetch. */ }
+  }
   return atomic(db, () => {
     renewConnection(db, identity, "bridge", connection);
     refreshMemberships();
@@ -323,7 +331,15 @@ server.setRequestHandler(CallToolRequestSchema, async (req) => {
         const row = receivedRow(db, identity, a.message_id);
         const proof = identity.startsWith('claude:') ? claudeReceiveProof(db, identity, connection, claudeDelivery, row) : {};
         const metadata = {reader_identity:identity,message_id:row.id,...proof};
-        return {content:[{type:"text",text:peerPrompt(row.chat,row)},...proof.claude_hook ? [{type:'text',text:JSON.stringify({intercom_receive:metadata})}] : []],structuredContent:{intercom_receive:metadata}};
+        if (identity.startsWith('claude:')) {
+          const visible = {intercom_message:peerMessage(row.chat,row),intercom_receive:metadata};
+          const result = {content:[{type:'text',text:claudeDelivery ? JSON.stringify(visible) : peerPrompt(row.chat,row)}],structuredContent:visible};
+          acknowledgeClaudeReceive(db,identity,connection,claudeDelivery,row.id);
+          return result;
+        }
+        const result = {content:[{type:'text',text:peerPrompt(row.chat,row)}],structuredContent:{intercom_receive:metadata}};
+        acknowledgeCodexReceive(db, identity, row.id, {config:codexReceiveConfig,connection});
+        return result;
       }
       case "join": {
         const r = doJoin(a.chat, a.seat);

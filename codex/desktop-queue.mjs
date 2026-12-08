@@ -6,18 +6,23 @@ import {join} from 'node:path';
 import {deliverQueueMessage} from '../scripts/queue-writer.mjs';
 
 const BINARY = '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';
-const EXPECTED_SHA = 'e1c3d034b7fd295d160d6ab412357f9c54241c8ed7a2a861f4730b8a4dd88ddb';
+const EXPECTED_SHA = 'fc619f029971ada5ad68194b4fef0155f84d08d24378d8e07fde30ebf240ca30';
 const environment = () => ({HOME: homedir(),
   CODEX_HOME: process.env.CODEX_HOME || join(homedir(), '.codex'),
   PATH: '/usr/bin:/bin:/usr/sbin:/sbin', TMPDIR: tmpdir(), LANG: 'en_US.UTF-8'});
 let binaryKey = null;
+
+export function isSafeQueueExecutable(stat, userId = process.getuid()) {
+  return stat.isFile() && (stat.uid === 0 || stat.uid === userId) &&
+    !(stat.mode & 0o022) && Boolean(stat.mode & 0o111);
+}
 
 function trustedBinary() {
   let fd;
   try {
     fd = openSync(BINARY, constants.O_RDONLY | constants.O_NOFOLLOW);
     const stat = fstatSync(fd);
-    if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o022))
+    if (!isSafeQueueExecutable(stat))
       throw Error('Unsafe bundled queue executable');
     const key = value => [value.dev, value.ino, value.size, value.mode, value.uid,
       value.mtimeMs, value.ctimeMs].join(':');
