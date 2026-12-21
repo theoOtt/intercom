@@ -410,11 +410,11 @@ var require_codegen = __commonJS({
         const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
         return `${varKind} ${this.name}${rhs};` + _n;
       }
-      optimizeNames(names, constants6) {
+      optimizeNames(names, constants5) {
         if (!names[this.name.str])
           return;
         if (this.rhs)
-          this.rhs = optimizeExpr(this.rhs, names, constants6);
+          this.rhs = optimizeExpr(this.rhs, names, constants5);
         return this;
       }
       get names() {
@@ -431,10 +431,10 @@ var require_codegen = __commonJS({
       render({ _n }) {
         return `${this.lhs} = ${this.rhs};` + _n;
       }
-      optimizeNames(names, constants6) {
+      optimizeNames(names, constants5) {
         if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects)
           return;
-        this.rhs = optimizeExpr(this.rhs, names, constants6);
+        this.rhs = optimizeExpr(this.rhs, names, constants5);
         return this;
       }
       get names() {
@@ -495,8 +495,8 @@ var require_codegen = __commonJS({
       optimizeNodes() {
         return `${this.code}` ? this : void 0;
       }
-      optimizeNames(names, constants6) {
-        this.code = optimizeExpr(this.code, names, constants6);
+      optimizeNames(names, constants5) {
+        this.code = optimizeExpr(this.code, names, constants5);
         return this;
       }
       get names() {
@@ -525,12 +525,12 @@ var require_codegen = __commonJS({
         }
         return nodes.length > 0 ? this : void 0;
       }
-      optimizeNames(names, constants6) {
+      optimizeNames(names, constants5) {
         const { nodes } = this;
         let i = nodes.length;
         while (i--) {
           const n = nodes[i];
-          if (n.optimizeNames(names, constants6))
+          if (n.optimizeNames(names, constants5))
             continue;
           subtractNames(names, n.names);
           nodes.splice(i, 1);
@@ -583,12 +583,12 @@ var require_codegen = __commonJS({
           return void 0;
         return this;
       }
-      optimizeNames(names, constants6) {
+      optimizeNames(names, constants5) {
         var _a3;
-        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants6);
-        if (!(super.optimizeNames(names, constants6) || this.else))
+        this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants5);
+        if (!(super.optimizeNames(names, constants5) || this.else))
           return;
-        this.condition = optimizeExpr(this.condition, names, constants6);
+        this.condition = optimizeExpr(this.condition, names, constants5);
         return this;
       }
       get names() {
@@ -611,10 +611,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.iteration})` + super.render(opts);
       }
-      optimizeNames(names, constants6) {
-        if (!super.optimizeNames(names, constants6))
+      optimizeNames(names, constants5) {
+        if (!super.optimizeNames(names, constants5))
           return;
-        this.iteration = optimizeExpr(this.iteration, names, constants6);
+        this.iteration = optimizeExpr(this.iteration, names, constants5);
         return this;
       }
       get names() {
@@ -650,10 +650,10 @@ var require_codegen = __commonJS({
       render(opts) {
         return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
       }
-      optimizeNames(names, constants6) {
-        if (!super.optimizeNames(names, constants6))
+      optimizeNames(names, constants5) {
+        if (!super.optimizeNames(names, constants5))
           return;
-        this.iterable = optimizeExpr(this.iterable, names, constants6);
+        this.iterable = optimizeExpr(this.iterable, names, constants5);
         return this;
       }
       get names() {
@@ -695,11 +695,11 @@ var require_codegen = __commonJS({
         (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNodes();
         return this;
       }
-      optimizeNames(names, constants6) {
+      optimizeNames(names, constants5) {
         var _a3, _b;
-        super.optimizeNames(names, constants6);
-        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants6);
-        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants6);
+        super.optimizeNames(names, constants5);
+        (_a3 = this.catch) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants5);
+        (_b = this.finally) === null || _b === void 0 ? void 0 : _b.optimizeNames(names, constants5);
         return this;
       }
       get names() {
@@ -1000,7 +1000,7 @@ var require_codegen = __commonJS({
     function addExprNames(names, from) {
       return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
     }
-    function optimizeExpr(expr, names, constants6) {
+    function optimizeExpr(expr, names, constants5) {
       if (expr instanceof code_1.Name)
         return replaceName(expr);
       if (!canOptimize(expr))
@@ -1015,14 +1015,14 @@ var require_codegen = __commonJS({
         return items;
       }, []));
       function replaceName(n) {
-        const c = constants6[n.str];
+        const c = constants5[n.str];
         if (c === void 0 || names[n.str] !== 1)
           return n;
         delete names[n.str];
         return c;
       }
       function canOptimize(e) {
-        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants6[c.str] !== void 0);
+        return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants5[c.str] !== void 0);
       }
     }
     function subtractNames(names, from) {
@@ -17470,7 +17470,7 @@ var StdioServerTransport = class {
 // bridge.mjs
 import { basename, dirname as dirname2, join as join6 } from "node:path";
 import { homedir as homedir6 } from "node:os";
-import { mkdirSync, readFileSync as readFileSync3 } from "node:fs";
+import { mkdirSync, readFileSync as readFileSync4 } from "node:fs";
 import { randomUUID as randomUUID7 } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
@@ -17804,8 +17804,8 @@ var TranscriptProof = class {
 };
 
 // ../codex/desktop-queue.mjs
-import { openSync as openSync3, fstatSync as fstatSync3, readSync as readSync2, closeSync as closeSync3, constants as constants4 } from "node:fs";
-import { createHash } from "node:crypto";
+import { lstatSync as lstatSync3, mkdtempSync, readFileSync as readFileSync2, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { homedir as homedir4, tmpdir } from "node:os";
 import { join as join4 } from "node:path";
 
@@ -17930,7 +17930,7 @@ async function deliverQueueMessage(options, guard = () => true) {
 
 // ../codex/desktop-queue.mjs
 var BINARY = "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex";
-var EXPECTED_SHA = "fc619f029971ada5ad68194b4fef0155f84d08d24378d8e07fde30ebf240ca30";
+var REQUIREMENT = 'identifier "codex" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = "2DC432GLL2"';
 var environment = () => ({
   HOME: homedir4(),
   CODEX_HOME: process.env.CODEX_HOME || join4(homedir4(), ".codex"),
@@ -17940,49 +17940,64 @@ var environment = () => ({
 });
 var binaryKey = null;
 function isSafeQueueExecutable(stat, userId = process.getuid()) {
-  return stat.isFile() && (stat.uid === 0 || stat.uid === userId) && !(stat.mode & 18) && Boolean(stat.mode & 73);
+  return stat.isFile() && (Number(stat.uid) === 0 || Number(stat.uid) === userId) && !(Number(stat.mode) & 18) && Boolean(Number(stat.mode) & 73);
+}
+function executableKey() {
+  const stat = lstatSync3(BINARY, { bigint: true });
+  if (!isSafeQueueExecutable(stat))
+    throw Error("Unsafe bundled queue executable");
+  return [stat.dev, stat.ino, stat.size, stat.mode, stat.uid, stat.ctimeNs, stat.mtimeNs].join(":");
+}
+function supportsText(schema2) {
+  return schema2?.oneOf?.some((item) => item.properties?.type?.enum?.includes("text") && item.properties.text?.type === "string" && item.properties.text_elements?.type === "array" && item.required?.every((name) => ["type", "text", "text_elements"].includes(name)));
+}
+function supportsQueue(request, response) {
+  const method = request.oneOf?.find((item) => item.properties?.method?.enum?.includes("thread/queue/add"));
+  const params = request.definitions?.ThreadQueueAddParams;
+  const result = response.definitions?.QueuedSubmission;
+  return Boolean(method?.properties.params?.$ref === "#/definitions/ThreadQueueAddParams" && params?.properties?.threadId?.type === "string" && params.required?.every((name) => ["threadId", "clientUserMessageId", "input"].includes(name)) && response.properties?.queuedSubmission?.$ref === "#/definitions/QueuedSubmission" && response.required?.includes("queuedSubmission") && result?.properties?.id?.type === "string" && ["id", "input", "clientUserMessageId"].every((name) => result.required?.includes(name)) && [params, result].every((shape) => shape.properties.clientUserMessageId?.type === "string" && shape.properties.input?.type === "array" && shape.properties.input.items?.$ref === "#/definitions/UserInput") && supportsText(request.definitions.UserInput) && supportsText(response.definitions.UserInput));
 }
 function trustedBinary() {
-  let fd;
+  const current = executableKey();
+  if (binaryKey === current) return current;
+  const root = mkdtempSync(join4(tmpdir(), "intercom-queue-check-"));
+  const options = {
+    cwd: root,
+    timeout: 1e4,
+    stdio: "ignore",
+    env: { HOME: root, CODEX_HOME: root, TMPDIR: root, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" }
+  };
   try {
-    fd = openSync3(BINARY, constants4.O_RDONLY | constants4.O_NOFOLLOW);
-    const stat = fstatSync3(fd);
-    if (!isSafeQueueExecutable(stat))
-      throw Error("Unsafe bundled queue executable");
-    const key = (value) => [
-      value.dev,
-      value.ino,
-      value.size,
-      value.mode,
-      value.uid,
-      value.mtimeMs,
-      value.ctimeMs
-    ].join(":");
-    const current = key(stat);
-    if (binaryKey === current) return;
-    const hash = createHash("sha256"), buffer = Buffer.alloc(1024 * 1024);
-    let offset = 0, count;
-    while ((count = readSync2(fd, buffer, 0, buffer.length, offset)) > 0) {
-      hash.update(buffer.subarray(0, count));
-      offset += count;
+    try {
+      execFileSync("/usr/bin/codesign", ["--verify", "--strict", "-R=" + REQUIREMENT, BINARY], options);
+    } catch {
+      throw Error("Bundled queue executable failed OpenAI signature verification");
     }
-    if (current !== key(fstatSync3(fd)))
-      throw Error("Desktop executable changed during verification; queue fallback disabled");
-    if (hash.digest("hex") !== EXPECTED_SHA)
-      throw Error("Desktop executable updated; queue fallback disabled until its exact version/protocol are reverified and the pinned digest is updated");
+    if (current !== executableKey()) throw Error("Queue executable changed during signature verification");
+    const out = join4(root, "schema");
+    try {
+      execFileSync(BINARY, ["app-server", "generate-json-schema", "--experimental", "--out", out], options);
+      const schema2 = (name) => JSON.parse(readFileSync2(join4(out, name + ".json"), "utf8"));
+      if (!supportsQueue(schema2("ClientRequest"), schema2("v2/ThreadQueueAddResponse")))
+        throw Error("Incompatible queue schema");
+    } catch {
+      throw Error("Bundled executable does not expose a compatible queue submission protocol");
+    }
+    if (current !== executableKey()) throw Error("Queue executable changed during protocol verification");
     binaryKey = current;
+    return current;
   } finally {
-    if (fd !== void 0) closeSync3(fd);
+    rmSync(root, { recursive: true, force: true });
   }
 }
 function loadDesktopQueue(threadId) {
   const initial = deliveryConfig(threadId);
   if (!initial || initial.idleQueue !== true) return null;
-  return { ...initial, async deliver(target, notice, guard) {
+  return { ...initial, async deliver(target, notice, guard = () => true) {
     const current = deliveryConfig(target);
     if (!current || current.idleQueue !== true || JSON.stringify(current) !== JSON.stringify(initial))
       throw Error("Intercom queue enrollment/configuration changed before invocation");
-    trustedBinary();
+    const verified = trustedBinary();
     return deliverQueueMessage({
       binary: BINARY,
       cwd: homedir4(),
@@ -17990,7 +18005,7 @@ function loadDesktopQueue(threadId) {
       prompt: notice,
       timeoutMs: 15e3,
       env: environment()
-    }, guard);
+    }, () => verified === executableKey() && guard());
   } };
 }
 
@@ -18280,7 +18295,7 @@ async function nativeHandoff({ db: db2, sender, connection: connection2, args, e
 }
 
 // ../claude/delivery.mjs
-import { openSync as openSync4, fstatSync as fstatSync4, closeSync as closeSync4, readFileSync as readFileSync2, constants as constants5 } from "node:fs";
+import { openSync as openSync3, fstatSync as fstatSync3, closeSync as closeSync3, readFileSync as readFileSync3, constants as constants4 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
 import { join as join5, isAbsolute as isAbsolute3, resolve } from "node:path";
 import { randomUUID as randomUUID6 } from "node:crypto";
@@ -18290,13 +18305,13 @@ var MAX_WAIT_MS2 = 2 * 60 * 60 * 1e3;
 function privateJson(path) {
   let fd;
   try {
-    fd = openSync4(path, constants5.O_RDONLY | constants5.O_NOFOLLOW);
-    const stat = fstatSync4(fd);
+    fd = openSync3(path, constants4.O_RDONLY | constants4.O_NOFOLLOW);
+    const stat = fstatSync3(fd);
     if (!stat.isFile() || stat.uid !== process.getuid() || stat.mode & 63 || stat.size > 1024 * 1024)
       throw Error("Unsafe Claude Intercom configuration");
-    return JSON.parse(readFileSync2(fd, "utf8"));
+    return JSON.parse(readFileSync3(fd, "utf8"));
   } finally {
-    if (fd !== void 0) closeSync4(fd);
+    if (fd !== void 0) closeSync3(fd);
   }
 }
 function hookConfig(database) {
@@ -18369,12 +18384,25 @@ function oldest(db2, identity2, current) {
       AND ((m.to_identity IS NULL AND m.to_seat IS NULL) OR m.to_identity=?)
     ORDER BY m.id LIMIT 1`).get(identity2, current.connection_id, current.after_message_id, identity2, identity2);
 }
+function pendingHead(db2, identity2, current) {
+  for (let count = 0; count < 32; count++) {
+    const row = oldest(db2, identity2, current);
+    if (!row) return null;
+    const receipt = db2.prepare("SELECT state,chat FROM delivery_receipts WHERE identity=? AND message_id=?").get(identity2, row.id);
+    if (receipt?.state !== "accepted") return row;
+    if (receipt.chat !== row.chat) return null;
+    const changed = db2.prepare(`UPDATE delivery_cursors SET last_read_id=? WHERE identity=? AND chat=?
+      AND consumer='claude-channel' AND last_read_id<?`).run(row.id, identity2, row.chat, row.id);
+    if (changed.changes !== 1) return null;
+  }
+  return null;
+}
 var FETCH_DETAIL = "Exact bounded MCP receive fetch completed; model reading not independently confirmed";
 function fetchCandidate(db2, identity2, connection2, config2, id) {
   if (!config2 || !identity2.startsWith("claude:") || !UUID5.test(identity2.slice(7)) || !Number.isSafeInteger(id) || id <= config2.afterMessageId) return null;
   const current = route(db2, identity2, config2);
   if (!current || current.connection_id !== connection2) return null;
-  const row = oldest(db2, identity2, current);
+  const row = pendingHead(db2, identity2, current);
   if (row?.id !== id) return null;
   if (db2.prepare(`SELECT 1 FROM delivery_receipts r LEFT JOIN delivery_attempts a USING(identity,message_id)
     WHERE r.identity=? AND r.message_id<>? AND r.state NOT IN ('accepted','failed')
@@ -18428,7 +18456,7 @@ function currentIdentity() {
   }
   if (process.env.CHAT_IDENTITY_FILE) {
     try {
-      const fromFile = readFileSync3(process.env.CHAT_IDENTITY_FILE, "utf8").trim();
+      const fromFile = readFileSync4(process.env.CHAT_IDENTITY_FILE, "utf8").trim();
       if (fromFile) return fromFile;
     } catch {
     }
@@ -18560,7 +18588,7 @@ function activateIdentity() {
   }
 }
 var server = new Server(
-  { name: "intercom", version: "0.5.6-dev.20261208" },
+  { name: "intercom", version: "0.5.6-dev.20261219" },
   {
     capabilities: { experimental: { "claude/channel": {} }, tools: {} },
     instructions: 'This is multi-session chat between Claude Code sessions over a shared store. Channel events are INCOMING messages from peers, formatted "[<chat>] <seat>: <text>". Default behavior is RELAY: show an incoming message to your user and reply only on their direction (autonomous back-and-forth only if the user explicitly says so). Tools: join({chat,seat?}) to enter a chat (seat auto-assigned if omitted); leave({chat}); chats() to list joined + available chats; send({chat?,body,to?}) to post a broadcast or address one live seat; (chat optional when in exactly one); history({chat?,limit?,before_id?}) for recent context; who({chat?}) for who is online. You may be in several chats at once.'

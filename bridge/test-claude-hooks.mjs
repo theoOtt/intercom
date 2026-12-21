@@ -9,7 +9,7 @@ import {randomUUID} from 'node:crypto';
 import {spawn,spawnSync} from 'node:child_process';
 import {openDb,sendMessage,getDeliveryCursor,migrateChat} from './chat-db.mjs';
 import {peerMessage} from './peer-envelope.mjs';
-import {claimConnection,attachRooms,joinRoom,atomic} from './session-store.mjs';
+import {claimConnection,attachRooms,joinRoom,leaveRoom,atomic} from './session-store.mjs';
 import {attachRoute,route,reserve,receiveProof,acknowledge,acknowledgeClaudeReceive,hookConfig,closeRoute,toolEnvelope} from '../claude/delivery.mjs';
 const root = mkdtempSync(join(tmpdir(),'intercom-claude-hooks-'));
 const hookPath = process.env.INTERCOM_CLAUDE_HOOK_PATH || new URL('../claude/hook.mjs',import.meta.url).pathname;
@@ -80,6 +80,79 @@ try{
     assert.equal(atomic(f.db,()=>reserve(f.db,f.identity,current)),broadcast);
     assert.equal(atomic(f.db,()=>reserve(f.db,f.identity,current)),null);assert.equal(f.receipt(next),undefined);
   }));
+  await test('accepted head repairs lagging cursor for reserve and fetch without changing accepted evidence or orphaning its stale attempt',async()=>{
+    for(const path of ['reserve','fetch'])await fixture(async f=>{
+      f.bind();const head=f.send('ALREADY_READ'),current=route(f.db,f.identity,f.config);
+      assert.equal(atomic(f.db,()=>reserve(f.db,f.identity,current)),head);
+      f.db.prepare("UPDATE delivery_receipts SET state='accepted',detail='Exact prior read verified',updated_at=123 WHERE identity=? AND message_id=?").run(f.identity,head);
+      const evidence=JSON.stringify({receipt:f.receipt(head),attempt:f.db.prepare('SELECT * FROM delivery_attempts WHERE identity=? AND message_id=?').get(f.identity,head)});
+      assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),0);const next=f.send('NEXT_MESSAGE');
+      const result=atomic(f.db,()=>path==='reserve'?reserve(f.db,f.identity,current):acknowledgeClaudeReceive(f.db,f.identity,f.connection,f.config,next));
+      assert.equal(result,path==='reserve'?next:true,path);
+      assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),path==='reserve'?head:next);
+      assert.equal(JSON.stringify({receipt:f.receipt(head),attempt:f.db.prepare('SELECT * FROM delivery_attempts WHERE identity=? AND message_id=?').get(f.identity,head)}),evidence);
+      assert.equal(f.db.prepare(`SELECT COUNT(*) n FROM delivery_attempts a LEFT JOIN delivery_receipts r USING(identity,message_id)
+        WHERE a.identity=? AND a.message_id=? AND r.identity IS NULL`).get(f.identity,head).n,0);
+    });
+  });
+  await test('cursor repair stops at the first unacknowledged, inconsistent or unknown head and never skips an accepted later item',async()=>{
+    for(const path of ['reserve','fetch'])for(const state of ['unacknowledged','pending','submitting','uncertain','orphan','wrong-chat'])await fixture(async f=>{
+      f.bind();const head=f.send('BLOCKING_HEAD'),later=f.send('LATER_ACCEPTED'),next=f.send('TAIL'),current=route(f.db,f.identity,f.config);
+      f.db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(f.identity,later,'room','accepted',null,'Later read does not acknowledge predecessor',123);
+      if(state==='orphan')f.db.prepare('INSERT INTO delivery_attempts VALUES(?,?,?,?,?,?,?,?)').run(f.identity,head,randomUUID(),'ipc','ipc_sending',f.identity,'bridge',f.connection);
+      else if(state!=='unacknowledged')f.db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(f.identity,head,state==='wrong-chat'?'unrelated-room':'room',state==='wrong-chat'?'accepted':state,null,'Existing evidence',123);
+      const laterBefore=JSON.stringify(f.receipt(later));
+      const result=atomic(f.db,()=>path==='reserve'?reserve(f.db,f.identity,current):acknowledgeClaudeReceive(f.db,f.identity,f.connection,f.config,next));
+      assert.equal(result,path==='reserve'&&state==='unacknowledged'?head:path==='reserve'?null:false,path+'/'+state);
+      assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),0,path+'/'+state);
+      assert.equal(JSON.stringify(f.receipt(later)),laterBefore);assert.equal(f.receipt(next),undefined);
+    });
+  });
+  await test('accepted-head repair is bounded and later genuine calls continue safely through long accepted runs',async()=>{
+    for(const path of ['reserve','fetch'])await fixture(async f=>{
+      f.bind();const accepted=[];for(let i=0;i<70;i++){
+        const id=f.send('ALREADY_READ_'+i);accepted.push(id);
+        f.db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(f.identity,id,'room','accepted',null,'Prior exact read',123);
+      }
+      const evidence=JSON.stringify(f.db.prepare('SELECT * FROM delivery_receipts ORDER BY message_id').all());
+      const next=f.send('UNREAD_TAIL'),current=route(f.db,f.identity,f.config);
+      const run=()=>atomic(f.db,()=>path==='reserve'?reserve(f.db,f.identity,current):acknowledgeClaudeReceive(f.db,f.identity,f.connection,f.config,next));
+      assert.equal(run(),path==='reserve'?null:false);assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),accepted[31]);assert.equal(f.receipt(next),undefined);
+      assert.equal(run(),path==='reserve'?null:false);assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),accepted[63]);assert.equal(f.receipt(next),undefined);
+      assert.equal(run(),path==='reserve'?next:true);assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),path==='reserve'?accepted[69]:next);
+      assert.equal(JSON.stringify(f.db.prepare('SELECT * FROM delivery_receipts WHERE message_id<? ORDER BY message_id').all(next)),evidence);
+    });
+  });
+  await test('accepted-head repair respects cross-room ordering and renames without acknowledging an unread predecessor',()=>fixture(async f=>{
+    f.bind();const first=f.send('FIRST_ACCEPTED',{chat:'other'}),unread=f.send('UNREAD_ROOM'),later=f.send('LATER_ACCEPTED',{chat:'other'});
+    for(const id of [first,later])f.db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(f.identity,id,'other','accepted',null,'Verified read',123);
+    migrateChat(f.db,'other','renamed-other');const current=route(f.db,f.identity,f.config);
+    assert.equal(atomic(f.db,()=>acknowledgeClaudeReceive(f.db,f.identity,f.connection,f.config,later)),false);
+    assert.equal(getDeliveryCursor(f.db,'renamed-other',f.identity,'claude-channel'),first);assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),0);
+    assert.equal(atomic(f.db,()=>reserve(f.db,f.identity,current)),unread);
+    assert.equal(getDeliveryCursor(f.db,'renamed-other',f.identity,'claude-channel'),first);
+  }));
+  await test('stale routes cannot repair cursors and repair rolls back with its enclosing transaction',()=>fixture(async f=>{
+    f.bind();const first=f.send('ACCEPTED'),next=f.send('UNREAD'),current=route(f.db,f.identity,f.config);
+    f.db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(f.identity,first,'room','accepted',null,'Verified read',123);
+    const before=JSON.stringify(f.db.prepare('SELECT * FROM delivery_receipts').all());
+    assert.throws(()=>atomic(f.db,()=>{assert.equal(reserve(f.db,f.identity,current),next);throw Error('fixture rollback');}),/fixture rollback/);
+    assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),0);assert.equal(JSON.stringify(f.db.prepare('SELECT * FROM delivery_receipts').all()),before);
+    f.db.prepare('UPDATE connection_leases SET expires_at=0 WHERE identity=?').run(f.identity);
+    assert.equal(atomic(f.db,()=>reserve(f.db,f.identity,current)),null);assert.equal(atomic(f.db,()=>acknowledgeClaudeReceive(f.db,f.identity,f.connection,f.config,next)),false);
+    assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),0);
+  }));
+  await test('explicitly left room cannot be cursor-repaired or re-enrolled by accepted historical messages',async()=>{
+    for(const path of ['reserve','fetch'])await fixture(async f=>{
+      f.bind();const first=f.send('ACCEPTED_BEFORE_LEAVE'),next=f.send('UNREAD_BEFORE_LEAVE');
+      f.db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(f.identity,first,'room','accepted',null,'Prior read evidence',123);
+      const evidence=JSON.stringify(f.receipt(first));leaveRoom(f.db,f.identity,f.connection,'room');
+      const current=route(f.db,f.identity,f.config);
+      const result=atomic(f.db,()=>path==='reserve'?reserve(f.db,f.identity,current):acknowledgeClaudeReceive(f.db,f.identity,f.connection,f.config,next));
+      assert.equal(result,path==='reserve'?null:false);assert.equal(getDeliveryCursor(f.db,'room',f.identity,'claude-channel'),null);
+      assert.equal(JSON.stringify(f.receipt(first)),evidence);assert.equal(f.receipt(next),undefined);
+    });
+  });
   await test('exact namespaced receive input/output token required; forged or wrong input never acknowledges',()=>fixture(async f=>{
     f.bind();const id=f.send(),current=route(f.db,f.identity,f.config);atomic(f.db,()=>reserve(f.db,f.identity,current));
     const row=f.db.prepare('SELECT * FROM messages WHERE id=?').get(id);

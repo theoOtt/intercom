@@ -1,6 +1,6 @@
 {
   "name": "intercom",
-  "version": "0.5.6-dev.20261208+codex.20261208154410",
+  "version": "0.5.6-dev.20261219+codex.20261220001856",
   "description": "Local real-time chat and directed coordination between Claude Code and Codex sessions.",
   "author": {
     "name": "Theo Ott",

@@ -1,6 +1,6 @@
 # Package source and provenance
 
-Development version: 0.5.6-dev.20261208.
+Development version: 0.5.6-dev.20261219.
 
 The source integration starts from the 0.5.3 repository and retains the existing Copilot adapter changes. Desktop delivery, receipt arbitration, transcript reconciliation, SQLite retry and persistent-worker recovery were recovered from the accepted local package implementation into explicit project modules. Third-party SDK code is not recovered into source: the build resolves the pinned MCP SDK through the dependency lockfile.
 
@@ -13,3 +13,5 @@ Default fixtures prove source build, database ownership/privacy, session restora
 The normal setup provisions one generic configuration for enrolled Desktop identities and a matching persistent service. It preserves existing configuration and refuses to replace a running service. No release process should copy conversation names, test allowances, test UUIDs, private instruction files or machine-specific configuration into this source package.
 
 Codex marketplace selection uses the generated `plugins/intercom-codex` native plugin distribution, because the tested Desktop runtime intentionally omits hooks for Agent Plugins manifests. Claude retains `plugins/intercom` and its own channel descriptor. Both distributions share the same name, version, MCP source and generated runtime; users install one normal marketplace entry per product, not a second competing bridge.
+
+On macOS, the idle queue helper verifies the bundled executable’s ownership, permissions, Apple signing chain, OpenAI team and signed identifier. It checks the queue request and response schemas in a private temporary directory when the executable changes. Run `node codex/test-queue-binary.mjs` to exercise the installed binary with an isolated loopback model.

@@ -101,16 +101,35 @@ export function oldest(db, identity, current) {
       AND ((m.to_identity IS NULL AND m.to_seat IS NULL) OR m.to_identity=?)
     ORDER BY m.id LIMIT 1`).get(identity, current.connection_id, current.after_message_id, identity, identity);
 }
+// Both callers hold their existing write transaction. An accepted receipt is
+// durable evidence for this exact visible head even if its cursor update was
+// missed. Repair only that room's cursor; preserve the receipt and its linked
+// attempt so a stale reservation does not become an orphan/unknown outcome.
+function pendingHead(db, identity, current) {
+  for (let count = 0; count < 32; count++) {
+    const row = oldest(db, identity, current);
+    if (!row) return null;
+    const receipt = db.prepare('SELECT state,chat FROM delivery_receipts WHERE identity=? AND message_id=?').get(identity,row.id);
+    if (receipt?.state !== 'accepted') return row;
+    if (receipt.chat !== row.chat) return null;
+    const changed = db.prepare(`UPDATE delivery_cursors SET last_read_id=? WHERE identity=? AND chat=?
+      AND consumer='claude-channel' AND last_read_id<?`).run(row.id,identity,row.chat,row.id);
+    if (changed.changes !== 1) return null;
+  }
+  // Do not select or skip another item after the bounded repair batch. A later
+  // genuine event/fetch can continue from the now-durable repaired cursors.
+  return null;
+}
 export function reserve(db, identity, current) {
   const active = route(db, identity, {generation:current.generation,afterMessageId:current.after_message_id});
   if (!active || active.connection_id !== current.connection_id) return null;
+  const row = pendingHead(db,identity,current);
+  if (!row) return null;
   // One in-flight item per receiver, including across joined rooms. A hook exit
   // is not transport acceptance; unclear outcomes remain reserved.
   if (db.prepare(`SELECT 1 FROM delivery_receipts WHERE identity=? AND state IN ('submitting','uncertain') LIMIT 1`).get(identity)) return null;
-  const row = oldest(db, identity, current);
-  if (!row) return null;
   const existing = db.prepare('SELECT state FROM delivery_receipts WHERE identity=? AND message_id=?').get(identity, row.id);
-  if (existing) return null;
+  if (existing || db.prepare('SELECT 1 FROM delivery_attempts WHERE identity=? AND message_id=?').get(identity,row.id)) return null;
   db.prepare('INSERT INTO delivery_attempts VALUES(?,?,?,?,?,?,?,?)').run(identity, row.id, randomUUID(), 'claude-hook', 'hook_context_reserved', identity, 'bridge', current.connection_id);
   db.prepare('INSERT INTO delivery_receipts VALUES(?,?,?,?,?,?,?)').run(identity, row.id, row.chat, 'submitting', null,
     'Claude hook notice reserved; exact receive acknowledgement pending', Date.now());
@@ -125,7 +144,7 @@ function fetchCandidate(db, identity, connection, config, id) {
       !Number.isSafeInteger(id) || id <= config.afterMessageId) return null;
   const current = route(db, identity, config);
   if (!current || current.connection_id !== connection) return null;
-  const row = oldest(db, identity, current);
+  const row = pendingHead(db, identity, current);
   if (row?.id !== id) return null;
   if (db.prepare(`SELECT 1 FROM delivery_receipts r LEFT JOIN delivery_attempts a USING(identity,message_id)
     WHERE r.identity=? AND r.message_id<>? AND r.state NOT IN ('accepted','failed')

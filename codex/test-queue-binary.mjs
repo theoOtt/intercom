@@ -45,9 +45,9 @@ try{
   const thread=randomUUID(),registry=join(root,'registry.json');
   writeFileSync(registry,JSON.stringify({[thread]:{source:'executor-tool-metadata',registeredAt:Date.now()}}),{mode:0o600});
   writeFileSync(configFile,JSON.stringify({version:1,enabled:true,mode:'enrolled-desktop',idleQueue:true,database:join(root,'chat.db'),registry,generation:randomUUID(),afterMessageId:0}),{mode:0o600});
-  assert.equal(desktopQueueStatus(thread).state,'enrolled_queue_configured','actual exact pinned bundled binary must pass trust validation');
-  console.log('PASS actual bundled binary exact digest and secure ownership accepted by production queue readiness');
-  // Private negative-control module copies exercise the actual fd/hash guard,
+  assert.equal(desktopQueueStatus(thread).state,'enrolled_queue_configured','bundled binary must pass signature and protocol checks');
+  console.log('PASS production gate accepts official signed executable and compatible queue protocol');
+  // Private negative-control module copies exercise the production verification,
   // without modifying the installed executable or accepting arbitrary binaries.
   const original=readFileSync(new URL('./desktop-queue.mjs',import.meta.url),'utf8')
     .replace("from './delivery-core.mjs'",'from '+JSON.stringify(new URL('./delivery-core.mjs',import.meta.url).href))
@@ -55,16 +55,20 @@ try{
   const symlink=join(root,'linked-codex');symlinkSync(binary,symlink);
   const writable=join(root,'writable-codex');writeFileSync(writable,'fixture only');chmodSync(writable,0o777);
   for(const [name,source] of [
-    ['future-digest',original.replace(/const EXPECTED_SHA = '[^']+'/,"const EXPECTED_SHA = '"+'0'.repeat(64)+"'")],
+    ['wrong-signer',original.replace('2DC432GLL2','0000000000')],
+    ['wrong-identifier',original.replace('identifier "codex"','identifier "wrong"')],
+    ['incompatible',original.replace('thread/queue/add','thread/queue/unsupported')],
+    ['wrong-response',original.replace('#/definitions/QueuedSubmission','#/definitions/UnknownShape')],
     ['symlink',original.replace(/const BINARY = '[^']+'/, 'const BINARY = '+JSON.stringify(symlink))],
     ['writable',original.replace(/const BINARY = '[^']+'/, 'const BINARY = '+JSON.stringify(writable))],
   ]){
     const file=join(root,name+'.mjs');writeFileSync(file,source);
     const variant=await import(pathToFileURL(file).href),status=variant.desktopQueueStatus(thread);
     assert.equal(status.state,'unavailable',name+' must fail closed');
-    if(name==='future-digest')assert.match(status.error,/updated/);
+    if (['wrong-signer','wrong-identifier'].includes(name)) assert.match(status.error,/signature/);
+    if (['incompatible','wrong-response'].includes(name)) assert.match(status.error,/protocol/);
   }
-  console.log('PASS actual trust gate rejects future digest mismatch, final-component symlink and writable executable');
+  console.log('PASS actual trust gate rejects wrong signer/identifier, incompatible requests/responses, symlinks and writable files');
   await new Promise(resolve=>model.listen(0,'127.0.0.1',resolve));
   writeFileSync(join(env.CODEX_HOME,'config.toml'),`model="queue-fixture-model"\nmodel_provider="queue_fixture"\ncli_auth_credentials_store="file"\nmcp_oauth_credentials_store="file"\ncheck_for_update_on_startup=false\n[analytics]\nenabled=false\n[feedback]\nenabled=false\n[model_providers.queue_fixture]\nname="Isolated queue fixture"\nbase_url="http://127.0.0.1:${model.address().port}/v1"\nwire_api="responses"\nrequires_openai_auth=false\n`);
   child=spawn(binary,['app-server','--stdio'],{cwd:root,env,stdio:['pipe','pipe','pipe']});
